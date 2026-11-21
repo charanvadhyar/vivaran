@@ -41,8 +41,13 @@ function say(text: string) {
   return app.sendMessage({ role: "user", content: [{ type: "text", text }] }).catch(() => undefined);
 }
 
+// The mark and name above every view, so the panel reads as Vivaran's in any host.
+function brand() {
+  return h("div", { class: "brand" }, h("span", { class: "mark", "aria-hidden": "true" }), h("span", {}, "Vivaran"));
+}
+
 function show(...nodes: (Node | null)[]) {
-  root.replaceChildren(...nodes.filter((n): n is Node => !!n));
+  root.replaceChildren(brand(), ...nodes.filter((n): n is Node => !!n));
 }
 
 function bar(fraction: number, tone = "") {

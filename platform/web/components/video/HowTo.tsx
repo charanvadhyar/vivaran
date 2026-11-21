@@ -12,15 +12,16 @@ export function HowTo() {
       <Tabs tabs={[
         { label: "Claude", content: (
           <ol className={styles.list}>
-            <li><span>Open <strong>Settings → Connectors → Add custom connector</strong> and paste your address.</span></li>
-            <li><span>In a chat, enable the <strong>Vivaran</strong> connector.</span></li>
+            <li><span>Open <strong>Settings → Connectors → Add custom connector</strong>, name it <strong>Vivaran</strong> and paste the address.</span></li>
+            <li><span>Press <strong>Connect</strong>, sign in to Vivaran and press <strong>Allow</strong>.</span></li>
+            <li><span>In a chat, turn on the <strong>Vivaran</strong> connector.</span></li>
             {ASK}{CHECK}
           </ol>
         ) },
         { label: "ChatGPT", content: (
           <ol className={styles.list}>
             <li><span>Open <strong>Settings</strong> and turn on <strong>Developer mode</strong>.</span></li>
-            <li><span>Create an app for a remote MCP server, paste your address, and choose <strong>No authentication</strong>.</span></li>
+            <li><span>Create an app for a remote MCP server, paste the address, choose <strong>OAuth</strong>, then sign in to Vivaran and press <strong>Allow</strong>.</span></li>
             {ASK}{CHECK}
           </ol>
         ) },

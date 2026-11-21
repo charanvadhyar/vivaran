@@ -1,7 +1,10 @@
 """The CEVG MCP server for the platform: many users, one machine.
 
-Each user has their own connector address, `/u/<token>/mcp`. The token says
-who is calling. A video rendered through that address is saved to that
+Everyone connects to `/mcp` and signs in with OAuth: the website is the
+authorization server (platform/web/lib/oauth.ts) and this server checks the
+Bearer access token against the same database. The older private address,
+`/u/<token>/mcp`, still works: there the token in the address says who is
+calling. A video rendered through that address is saved to that
 user's account in the database the website reads, and stays private until
 the creator makes it public on the site.
 
@@ -177,6 +180,30 @@ class Platform(Studio):
         if len(self._users) > 10_000:
             self._users.clear()
         self._users[token] = (time.time(), user)
+        return user
+
+    def user_for_access_token(self, token: str) -> dict[str, Any] | None:
+        """The account an OAuth access token was issued for, if the token is live, its connection not
+        revoked, and it was issued for this server. Kept for at most 30 seconds, so a disconnect on the
+        dashboard takes effect within half a minute."""
+        import hashlib
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        kept = self._users.get("at:" + digest)
+        if kept and time.time() - kept[0] < 30:
+            return kept[1]
+        with self._connect() as db:
+            user = db.execute(
+                "select u.id::text as id, u.name, u.handle, u.is_admin, g.id as grant_id "
+                "from oauth_tokens t join oauth_grants g on g.id = t.grant_id join users u on u.id = g.user_id "
+                "where t.token_hash = %s and t.kind = 'access' and t.expires_at > now() and g.revoked_at is null "
+                "and rtrim(g.resource, '/') = %s",
+                (digest, f"{self.site_url}/mcp")).fetchone()
+            if user:
+                db.execute("update oauth_grants set last_used_at = now() where id = %s", (user.pop("grant_id"),))
+                db.execute("update users set last_seen_at = now(), connector_used_at = now() where id = %s::uuid", (user["id"],))
+        if len(self._users) > 10_000:
+            self._users.clear()
+        self._users["at:" + digest] = (time.time(), user)
         return user
 
     def gnani_key_for(self, user_id: str) -> str | None:
@@ -594,7 +621,17 @@ class Platform(Studio):
 
 
 def build(platform: Platform) -> MCPServer:
-    server = MCPServer("cevg", title="Vivaran: explanation videos for CS and maths", instructions=HOSTED_INSTRUCTIONS)
+    from mcp.types import Icon
+    site = platform.site_url
+    # What an MCP client shows for the connector: the name, the mark and the website (MCP 2025-11-25).
+    server = MCPServer(
+        "vivaran", title="Vivaran", version="1.0",
+        description="Turn an explanation of a computer science or maths topic into an animated, narrated video, "
+                    "in English, Hindi or Telugu.",
+        website_url=site,
+        icons=[Icon(src=f"{site}/icon.svg", mime_type="image/svg+xml", sizes=["any"]),
+               Icon(src=f"{site}/icon-512.png", mime_type="image/png", sizes=["512x512"])],
+        instructions=HOSTED_INSTRUCTIONS)
 
     def who(ctx: Context) -> dict[str, Any]:
         """The account this call belongs to, set by the gate in front of the server."""
@@ -740,17 +777,42 @@ def build(platform: Platform) -> MCPServer:
 
 
 def gate(app, platform: Platform):
-    """Let only `/u/<token>/mcp` through, as `/mcp`, with the account attached.
+    """Let only `/mcp` with a valid OAuth access token, or `/u/<token>/mcp`, through to the MCP
+    server, as `/mcp`, with the account attached.
 
     The account header is taken off anything arriving from outside, so a
     caller cannot name an account they do not hold the token for.
     """
-    async def refuse(send, status: int, text: str) -> None:
+    async def refuse(send, status: int, text: str, extra: list[tuple[bytes, bytes]] | None = None) -> None:
         body = text.encode()
         await send({"type": "http.response.start", "status": status,
                     "headers": [(b"content-type", b"text/plain; charset=utf-8"),
-                                (b"content-length", str(len(body)).encode())]})
+                                (b"content-length", str(len(body)).encode())] + (extra or [])})
         await send({"type": "http.response.body", "body": body})
+
+    def challenge(error: str | None = None) -> list[tuple[bytes, bytes]]:
+        """RFC 9728 §5.1: tell the client where to find out how to sign in."""
+        value = (f'Bearer resource_metadata="{platform.site_url}/.well-known/oauth-protected-resource/mcp", '
+                 f'scope="vivaran"')
+        if error:
+            value += f', error="{error}", error_description="the access token is not valid or has expired"'
+        return [(b"www-authenticate", value.encode())]
+
+    async def signed_in(scope, receive, send):
+        import anyio
+        auth = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
+        kind, _, token = auth.partition(" ")
+        if kind.lower() != "bearer" or not token.strip():
+            return await refuse(send, 401, "sign in to use Vivaran", challenge())
+        user = await anyio.to_thread.run_sync(platform.user_for_access_token, token.strip())
+        if user is None:
+            return await refuse(send, 401, "the access token is not valid; sign in again", challenge("invalid_token"))
+        return await attached(scope, receive, send, user)
+
+    async def attached(scope, receive, send, user):
+        headers = [(k, v) for k, v in scope["headers"] if k.lower() != USER_HEADER.encode()]
+        headers.append((USER_HEADER.encode(), user["id"].encode()))
+        return await app({**scope, "path": "/mcp", "raw_path": b"/mcp", "headers": headers}, receive, send)
 
     async def gated(scope, receive, send):
         if scope["type"] != "http":
@@ -762,15 +824,16 @@ def gate(app, platform: Platform):
             return await files(scope, receive, send, parts[1], parts[2])
         if len(parts) == 2 and parts[0] == "internal" and scope["method"] == "POST":
             return await internal(scope, receive, send, parts[1])
+        if parts == ["mcp"]:
+            return await signed_in(scope, receive, send)
         if len(parts) != 3 or parts[0] != "u" or parts[2] != "mcp":
             return await refuse(send, 404, "not found")
         import anyio
         user = await anyio.to_thread.run_sync(platform.user_for_token, parts[1])
         if user is None:
-            return await refuse(send, 401, "this connector address is not valid; copy a fresh one from the site")
-        headers = [(k, v) for k, v in scope["headers"] if k.lower() != USER_HEADER.encode()]
-        headers.append((USER_HEADER.encode(), user["id"].encode()))
-        return await app({**scope, "path": "/mcp", "raw_path": b"/mcp", "headers": headers}, receive, send)
+            return await refuse(send, 401, "this connector address is not valid; add Vivaran again with "
+                                           f"{platform.site_url}/mcp")
+        return await attached(scope, receive, send, user)
 
     async def files(scope, receive, send, kind: str, name: str):
         """Videos, thumbnails and voice samples, for the website only: it checks who
@@ -875,7 +938,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     app = build(platform).streamable_http_app(streamable_http_path="/mcp", stateless_http=True, json_response=True,
                                                transport_security=security, host=host)
     print(f"CEVG platform MCP server on http://{host}:{port}\n"
-          f"  connector addresses look like: <public address>/u/<token>/mcp\n"
+          f"  connector address: <public address>/mcp (OAuth sign-in; the older /u/<token>/mcp still works)\n"
           f"  storage: {platform.out_dir.parent}\n"
           f"  voice: {_voice_line()}",
           flush=True)

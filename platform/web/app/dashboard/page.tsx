@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { claimSubscribed, joinCreator, newConnectorAddress } from "../actions";
+import { claimSubscribed, disconnectApp, joinCreator, newConnectorAddress } from "../actions";
 import { CreditsCard } from "@/components/credits/CreditsCard";
 import { EarnCard } from "@/components/credits/EarnCard";
 import { LedgerList } from "@/components/credits/LedgerList";
@@ -17,6 +17,7 @@ import { GnaniKeyCard } from "@/components/video/GnaniKeyCard";
 import { HowTo } from "@/components/video/HowTo";
 import { VideoGrid } from "@/components/video/VideoGrid";
 import { currentUser } from "@/lib/auth";
+import { connections } from "@/lib/oauth";
 import { gnaniKeyStatus } from "@/lib/users";
 import { videosOf } from "@/lib/videos";
 import styles from "./page.module.css";
@@ -29,12 +30,12 @@ export default async function Dashboard() {
   if (!user) redirect("/login");
   const videos = await videosOf(user.id);
   const site = (process.env.SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const address = `${site}/u/${user.connector_token}/mcp`;
+  const address = `${site}/mcp`;
   const local = /^http:\/\/(localhost|127\.0\.0\.1)/.test(site);
   const shown = videos.filter((v) => v.is_public);
   const views = shown.reduce((sum, v) => sum + v.views, 0);
-  const [keyStatus, acct, plans, ledger, admin] = await Promise.all([
-    gnaniKeyStatus(user.id), account(user.id), getPlans(), ledgerOf(user.id), isAdmin(user)]);
+  const [keyStatus, acct, plans, ledger, admin, apps] = await Promise.all([
+    gnaniKeyStatus(user.id), account(user.id), getPlans(), ledgerOf(user.id), isAdmin(user), connections(user.id)]);
 
   return (
     <Container main>
@@ -43,7 +44,7 @@ export default async function Dashboard() {
           {admin ? <> · <a href="/admin" style={{ color: "var(--fg-link)" }}>Admin</a></> : null}</>}
         aside={<StatGroup><Stat value={videos.length} label="made" /><Stat value={shown.length} label="public" /><Stat value={views} label="views" /></StatGroup>} />
       <div className={styles.split}>
-        <ConnectorCard address={address} local={local} regenerate={newConnectorAddress} />
+        <ConnectorCard address={address} local={local} connections={apps} disconnect={disconnectApp} retireOld={newConnectorAddress} />
         <HowTo />
       </div>
       <Section title="Credits">

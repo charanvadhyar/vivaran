@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { currentUser, signIn, signOut } from "@/lib/auth";
 import { SUBJECTS } from "@/lib/brand";
 import { db } from "@/lib/db";
+import { disconnect } from "@/lib/oauth";
 import { regenerateToken } from "@/lib/users";
 import { storage } from "@/lib/videos";
 import { WAITLIST } from "@/lib/mode";
@@ -18,12 +19,18 @@ async function requireUser() {
   return user;
 }
 
-export async function signInWithGoogle() {
-  await signIn("google", { redirectTo: "/dashboard" });
+/** Where to go after signing in: a page on this site (the connector's Allow page, say), else the dashboard. */
+function afterSignIn(form?: FormData): string {
+  const next = String(form?.get("next") ?? "");
+  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/dashboard";
+}
+
+export async function signInWithGoogle(form?: FormData) {
+  await signIn("google", { redirectTo: afterSignIn(form) });
 }
 
 export async function signInForDevelopment(form: FormData) {
-  await signIn("dev", { name: String(form.get("name") ?? ""), redirectTo: "/dashboard" });
+  await signIn("dev", { name: String(form.get("name") ?? ""), redirectTo: afterSignIn(form) });
 }
 
 export async function signOutNow() {
@@ -74,9 +81,17 @@ export async function deleteVideo(form: FormData) {
 }
 
 /** Replace the connector address. The old one stops working at once. */
+/** Retire the older private connector address (/u/<token>/mcp): a new token nobody has. */
 export async function newConnectorAddress() {
   const user = await requireUser();
   await regenerateToken(user.id);
+  revalidatePath("/dashboard");
+}
+
+/** Disconnect an app the user allowed (an OAuth grant); its tokens stop working within 30 seconds. */
+export async function disconnectApp(form: FormData) {
+  const user = await requireUser();
+  await disconnect(user.id, String(form.get("id") ?? ""));
   revalidatePath("/dashboard");
 }
 

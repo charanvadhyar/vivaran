@@ -14,6 +14,11 @@ import "@/styles/base.css";
 export const metadata: Metadata = {
   title: { default: `${BRAND.name} — ${BRAND.tagline}`, template: `%s — ${BRAND.name}` },
   description: BRAND.description,
+  // Share previews (WhatsApp, X, LinkedIn) use app/opengraph-image.png; the icons come from app/icon.svg,
+  // app/favicon.ico and app/apple-icon.png. All are made from platform/brand/mark.svg by platform/brand/build.py.
+  metadataBase: new URL((process.env.SITE_URL ?? "http://localhost:3000").replace(/\/$/, "")),
+  openGraph: { siteName: BRAND.name, type: "website", locale: "en_IN" },
+  twitter: { card: "summary_large_image" },
   // Google Search Console ownership of vivaran-kappa.vercel.app, needed for the Google sign-in consent screen.
   verification: { google: "winpmUDxnpwe276C3DpN9iCswXWb_0LsjaNDpzCq3HM" },
 };

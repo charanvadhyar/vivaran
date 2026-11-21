@@ -277,9 +277,10 @@ what the deck uses.
 
 ## Platform
 
-`platform/` is the website: Google sign-in, a personal connector address
-per creator, a private library, and public watch pages. It runs beside the
-multi-user MCP server (`python -m cevg_shell serve-platform`). See
+`platform/` is the website: Google sign-in, one connector address with
+OAuth sign-in, a private library, and public watch pages. It runs beside the
+multi-user MCP server (`python -m cevg_shell serve-platform`). Brand assets (icons, share image)
+are made from `platform/brand/mark.svg` by `platform/brand/build.py`. See
 `platform/README.md`.
 
 `cevg render` and `cevg frame` take `--watermark <text>`, shown faintly in

@@ -31,8 +31,26 @@ const config: NextConfig = {
     // The connector lives at the same public address as the site: a request
     // to /u/<token>/mcp is passed to the Python MCP server (MCP_INTERNAL_URL,
     // the render server on Railway; locally, this machine).
-    const connector = waitlist ? [] : [{ source: "/u/:token/mcp", destination: `${mcp}/u/:token/mcp` }];
-    return { beforeFiles: demoFiles, afterFiles: connector, fallback: [] };
+    // `/mcp` is the address everyone adds: the MCP client signs in with OAuth (lib/oauth.ts).
+    // `/u/<token>/mcp` is the older private address, still accepted.
+    const connector = waitlist ? [] : [
+      { source: "/mcp", destination: `${mcp}/mcp` },
+      { source: "/u/:token/mcp", destination: `${mcp}/u/:token/mcp` },
+    ];
+    // OAuth discovery documents (RFC 9728, RFC 8414), answered by route handlers.
+    const wellKnown = waitlist ? [] : [
+      { source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/protected-resource" },
+      { source: "/.well-known/oauth-protected-resource/mcp", destination: "/api/oauth/protected-resource" },
+      { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/server-metadata" },
+    ];
+    return { beforeFiles: [...demoFiles, ...wellKnown], afterFiles: connector, fallback: [] };
+  },
+  async headers() {
+    // The Allow page must never be shown inside another site's frame (clickjacking).
+    return [{ source: "/oauth/authorize", headers: [
+      { key: "x-frame-options", value: "DENY" },
+      { key: "content-security-policy", value: "frame-ancestors 'none'" },
+    ] }];
   },
 };
 

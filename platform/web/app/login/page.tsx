@@ -12,13 +12,19 @@ import { BRAND } from "@/lib/brand";
 
 export const metadata = { title: "Sign in" };
 
-export default async function Login() {
-  if (await currentUser()) redirect("/dashboard");
+export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const asked = (await searchParams).next ?? "";
+  const next = asked.startsWith("/") && !asked.startsWith("//") && !asked.startsWith("/\\") ? asked : "";
+  if (await currentUser()) redirect(next || "/dashboard");
+  const connecting = next.startsWith("/oauth/authorize");
   return (
     <Container main narrow>
       <Card style={{ maxWidth: 440, margin: "32px auto" }} title={`Sign in to ${BRAND.name}`}
-        subtitle="You need an account to make videos. Watching is open to everyone.">
+        subtitle={connecting
+          ? "Sign in to connect Vivaran to your assistant. A new account starts on the free plan."
+          : "You need an account to make videos. Watching is open to everyone."}>
         <form action={signInWithGoogle}>
+          <input type="hidden" name="next" value={next} />
           <Button type="submit" variant="primary" size="lg" block>Continue with Google</Button>
         </form>
         <p style={{ marginTop: 12, fontSize: "var(--text-sm)", color: "var(--fg-muted)" }}>
@@ -29,6 +35,7 @@ export default async function Login() {
             <Divider label="development" />
             <Alert tone="note">Development sign-in is on. Turn it off (DEV_LOGIN=0) before anyone else can reach this site.</Alert>
             <form action={signInForDevelopment} style={{ display: "grid", gap: 10, marginTop: 12 }}>
+              <input type="hidden" name="next" value={next} />
               <Input name="name" label="Any name" placeholder="Asha Rao" required maxLength={40} />
               <Button type="submit">Sign in without Google</Button>
             </form>

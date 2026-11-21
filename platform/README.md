@@ -1,8 +1,8 @@
 # Vivaran: the CEVG platform, version 1
 
-A website where creators sign in, get a personal connector address for
-Claude or ChatGPT, and every video they make through it is saved to their
-account. Videos are private until the creator watches them and makes them
+A website where creators sign in, add Vivaran to Claude or ChatGPT as a
+connector (`<site>/mcp`, signing in with OAuth), and every video they make
+through it is saved to their account. Videos are private until the creator watches them and makes them
 public.
 
 ## What runs
@@ -15,11 +15,21 @@ folder:
 | `web/` | The site: Next.js. Sign-in, dashboard, watch pages, video files. | 3000 |
 | `shell/cevg_shell/hosted.py` | The MCP server for many users, and the renderer. | 8765 |
 
-The site passes `/u/<token>/mcp` on to the MCP server, so the connector and
-the site share one public address. Only port 3000 needs to be reachable
-from outside.
+The site passes `/mcp` on to the MCP server, so the connector and the site
+share one public address. Only port 3000 needs to be reachable from outside.
 
-The token in a connector address says whose account a call belongs to.
+Connecting is OAuth 2.1, as the MCP spec describes. The MCP server answers a
+call without a token with 401 and a pointer to
+`/.well-known/oauth-protected-resource/mcp`; the site is the authorization
+server (`/.well-known/oauth-authorization-server`, `/oauth/register`,
+`/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, in `web/lib/oauth.ts`).
+Clients register themselves (dynamic registration, or a client ID metadata
+document), always use PKCE, and the user signs in and presses Allow. Access
+tokens last an hour, refresh tokens 60 days; only their hashes are stored.
+Creators see and disconnect their apps on the dashboard. The older private
+address, `/u/<token>/mcp`, still works for people who added it before.
+
+The token says whose account a call belongs to.
 A render becomes a row in `videos` and files in `storage/videos/`. One
 video renders at a time; others wait.
 
@@ -50,7 +60,7 @@ Node 20.12 or later and Postgres 14 or later.
    npm run build
    npm run start
    ```
-5. Open http://localhost:3000, sign in, and copy your connector address
+5. Open http://localhost:3000, sign in, and copy the connector address
    from "My videos".
 
 Claude and ChatGPT connect to custom connectors from their own servers, not from your computer,

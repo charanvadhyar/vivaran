@@ -290,3 +290,53 @@ create index if not exists script_reviews_lookup on script_reviews (user_id, scr
 -- choose to render without a review.
 alter table script_reviews drop constraint if exists script_reviews_verdict_check;
 alter table script_reviews add constraint script_reviews_verdict_check check (verdict in ('pass', 'revise', 'error'));
+
+-- ---------------------------------------------------------------- connector sign-in (OAuth, Nov 2026)
+-- Vivaran is the OAuth 2.1 authorization server for its own MCP server (<site>/mcp); see
+-- platform/web/lib/oauth.ts. Only hashes of codes, secrets and tokens are stored.
+create table if not exists oauth_clients (
+  client_id          text primary key,      -- viv_c_..., or the https address of a client ID metadata document
+  client_secret_hash text,                  -- null for public clients (PKCE alone)
+  name               text,
+  uri                text,
+  logo_uri           text,
+  redirect_uris      text[] not null,
+  auth_method        text not null default 'none' check (auth_method in ('none', 'client_secret_post', 'client_secret_basic')),
+  metadata           jsonb,                 -- the metadata document, for clients known by one
+  fetched_at         timestamptz,
+  network            text,                  -- keyed hash of the registering network, for the daily limit
+  created_at         timestamptz not null default now()
+);
+create index if not exists oauth_clients_network on oauth_clients (network, created_at);
+
+-- One row per "Allow": revoking it ends every token issued under it.
+create table if not exists oauth_grants (
+  id           bigserial primary key,
+  client_id    text not null references oauth_clients(client_id) on delete cascade,
+  user_id      uuid not null references users(id) on delete cascade,
+  scope        text not null,
+  resource     text not null,
+  created_at   timestamptz not null default now(),
+  last_used_at timestamptz,
+  revoked_at   timestamptz
+);
+create index if not exists oauth_grants_user on oauth_grants (user_id);
+
+create table if not exists oauth_codes (
+  code_hash      text primary key,
+  grant_id       bigint not null references oauth_grants(id) on delete cascade,
+  redirect_uri   text not null,
+  code_challenge text not null,
+  expires_at     timestamptz not null,
+  used_at        timestamptz
+);
+
+create table if not exists oauth_tokens (
+  token_hash text primary key,
+  kind       text not null check (kind in ('access', 'refresh')),
+  grant_id   bigint not null references oauth_grants(id) on delete cascade,
+  expires_at timestamptz not null,
+  used_at    timestamptz,                   -- a refresh token is used once, then replaced
+  created_at timestamptz not null default now()
+);
+create index if not exists oauth_tokens_grant on oauth_tokens (grant_id);

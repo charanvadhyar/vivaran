@@ -6,7 +6,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const out = await build({ entryPoints: ["panel.ts"], bundle: true, minify: true, format: "esm", target: "es2020", write: false });
 const js = out.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-const css = readFileSync("panel.css", "utf8");
+// The mark is inlined: the panel's sandbox loads nothing from outside.
+const mark = readFileSync("../../platform/brand/mark.svg", "utf8");
+const css = `:root { --mark: url("data:image/svg+xml;base64,${Buffer.from(mark).toString("base64")}"); }\n` + readFileSync("panel.css", "utf8");
 const html = `<!doctype html>
 <html lang="en">
 <head>
