@@ -8,11 +8,11 @@ const CHECK = <li><span>Watch it here, check every step, then make it public.</s
 /** How to connect, one tab per app. */
 export function HowTo() {
   return (
-    <Card title="How to make a video">
+    <Card title="How to make a video" id="how">
       <Tabs tabs={[
         { label: "Claude", content: (
           <ol className={styles.list}>
-            <li><span>Open <strong>Settings → Connectors → Add custom connector</strong>, name it <strong>Vivaran</strong> and paste the address.</span></li>
+            <li><span>Press <strong>Add to Claude</strong> above and then <strong>Add</strong> in Claude. (By hand: <strong>Settings → Connectors → Add custom connector</strong>, name it <strong>Vivaran</strong>, paste the address.)</span></li>
             <li><span>Press <strong>Connect</strong>, sign in to Vivaran and press <strong>Allow</strong>.</span></li>
             <li><span>In a chat, turn on the <strong>Vivaran</strong> connector.</span></li>
             {ASK}{CHECK}

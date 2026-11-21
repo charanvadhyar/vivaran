@@ -1,4 +1,5 @@
 import type { Connection } from "@/lib/oauth";
+import { AddToApps } from "./AddToApps";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { CopyField } from "../ui/CopyField";
@@ -16,8 +17,10 @@ export function ConnectorCard({ address, local, connections, disconnect, retireO
   disconnect: (form: FormData) => Promise<void>; retireOld: () => Promise<void>;
 }) {
   return (
-    <Card title="Connect Vivaran" subtitle="Add this address to Claude or ChatGPT once. You sign in to Vivaran when you connect, and every video you ask for lands here.">
-      <div style={{ margin: "12px 0" }}><CopyField value={address} label="Connector address" /></div>
+    <Card title="Connect Vivaran" subtitle="Add Vivaran to your assistant once. You sign in to Vivaran when you connect, and every video you ask for lands here.">
+      <div style={{ margin: "14px 0" }}><AddToApps /></div>
+      <p className={styles.note}>Or paste the address yourself:</p>
+      <div style={{ margin: "6px 0 12px" }}><CopyField value={address} label="Connector address" /></div>
       {local ? <p className={styles.note}>Right now it only works on this computer; Claude and ChatGPT need the site on an https address.</p> : null}
 
       <h3 className={styles.h3}>Connected apps</h3>

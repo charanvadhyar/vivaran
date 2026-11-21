@@ -1,0 +1,3 @@
+.wrap { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.others { color: var(--fg-muted); font-size: var(--text-sm); }
+.others a { color: var(--fg-link); }
