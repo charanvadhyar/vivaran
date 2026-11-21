@@ -167,17 +167,22 @@ function checkRegistration(r: Registration) {
   }
   const bad = (uris as string[]).find((u) => !allowedRedirect(u));
   if (bad) throw new OAuthError("invalid_redirect_uri", `this redirect address is not allowed: ${bad}`);
-  const method = (text(r.token_endpoint_auth_method) ?? "none") as Client["auth_method"];
-  if (!["none", "client_secret_post", "client_secret_basic"].includes(method)) {
-    throw new OAuthError("invalid_client_metadata", `token_endpoint_auth_method ${method} is not supported`);
+  // RFC 7591 §3.2.1: the server may register different values from those asked for, and says so in its
+  // answer. Clients (Claude among them) ask for more than this server offers, so keep what is supported
+  // rather than refusing: a public client with PKCE, the code and refresh grants, response type code.
+  const askedMethod = text(r.token_endpoint_auth_method) ?? "none";
+  const method = (["none", "client_secret_post", "client_secret_basic"].includes(askedMethod) ? askedMethod : "none") as Client["auth_method"];
+  const askedGrants = Array.isArray(r.grant_types) ? r.grant_types.map(String) : ["authorization_code", "refresh_token"];
+  if (!askedGrants.includes("authorization_code")) {
+    throw new OAuthError("invalid_client_metadata", "Vivaran signs people in with the authorization_code grant; the app must use it");
   }
-  const grants = Array.isArray(r.grant_types) ? r.grant_types : ["authorization_code"];
-  if (grants.some((g) => g !== "authorization_code" && g !== "refresh_token")) {
-    throw new OAuthError("invalid_client_metadata", "only the authorization_code and refresh_token grants are supported");
+  const grants = ["authorization_code", "refresh_token"];
+  const askedResponses = Array.isArray(r.response_types) ? r.response_types.map(String) : ["code"];
+  if (!askedResponses.includes("code")) {
+    throw new OAuthError("invalid_client_metadata", "Vivaran supports response_type code only; the app must use it");
   }
-  const responses = Array.isArray(r.response_types) ? r.response_types : ["code"];
-  if (responses.some((t) => t !== "code")) {
-    throw new OAuthError("invalid_client_metadata", "only response_type code is supported");
+  if (askedMethod !== method || askedGrants.some((g) => !grants.includes(g)) || askedResponses.some((t) => t !== "code")) {
+    console.warn("oauth register: narrowed", JSON.stringify({ method: askedMethod, grants: askedGrants, responses: askedResponses }));
   }
   return { uris: uris as string[], method, grants, name: text(r.client_name, 100), uri: httpsOrNull(r.client_uri), logo: httpsOrNull(r.logo_uri) };
 }
