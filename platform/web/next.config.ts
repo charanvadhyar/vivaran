@@ -36,6 +36,9 @@ const config: NextConfig = {
     const connector = waitlist ? [] : [
       { source: "/mcp", destination: `${mcp}/mcp` },
       { source: "/u/:token/mcp", destination: `${mcp}/u/:token/mcp` },
+      // The Shorts API (shell/cevg_shell/shorts_api.py): partner sites send postings, get videos back.
+      { source: "/api/v1/:path*", destination: `${mcp}/api/v1/:path*` },
+      { source: "/media/shorts/:file", destination: `${mcp}/media/shorts/:file` },
     ];
     // OAuth discovery documents (RFC 9728, RFC 8414), answered by route handlers.
     const wellKnown = waitlist ? [] : [

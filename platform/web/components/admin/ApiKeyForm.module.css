@@ -1,0 +1,4 @@
+.wrap { display: grid; gap: var(--space-4); }
+.form { display: grid; grid-template-columns: 1fr 2fr 140px auto; gap: var(--space-3); align-items: end; }
+.made { display: grid; gap: var(--space-3); }
+@media (max-width: 760px) { .form { grid-template-columns: 1fr; } }

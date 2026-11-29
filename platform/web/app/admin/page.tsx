@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { approveUpload, disconnectYouTube, grantCredits, rejectUpload, savePlans, savePlaylists, setProUntil, syncYouTube, toggleAdmin, toggleHeld, updateMessage } from "./actions";
+import { approveUpload, disconnectYouTube, grantCredits, makeApiKey, rejectUpload, revokeKey, savePlans, savePlaylists, setProUntil, syncYouTube, toggleAdmin, toggleHeld, updateMessage } from "./actions";
 import { AdminNav } from "@/components/admin/AdminNav";
+import { ApiKeyForm } from "@/components/admin/ApiKeyForm";
 import { BarChart } from "@/components/admin/BarChart";
 import { DataTable } from "@/components/admin/DataTable";
 import { Funnel } from "@/components/admin/Funnel";
@@ -16,6 +17,7 @@ import { Section } from "@/components/layout/Section";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { isAdmin, overview, uploads, users } from "@/lib/admin";
+import { apiKeys, recentShorts } from "@/lib/apiKeys";
 import { counts as messageCounts, isKind, messages } from "@/lib/contact";
 import { currentUser } from "@/lib/auth";
 import { KIND_LABELS, getPlans } from "@/lib/credits";
@@ -36,7 +38,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const viewer = await currentUser();
   if (!viewer || !(await isAdmin(viewer))) notFound();
   const sp = await searchParams;
-  const tab = ["overview", "users", "messages", "youtube", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
+  const tab = ["overview", "users", "messages", "youtube", "api", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
   const days = [7, 30, 90, 365].includes(Number(sp.days)) ? Number(sp.days) : 30;
 
   return (
@@ -47,6 +49,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       {tab === "users" ? <Users q={sp.q ?? ""} /> : null}
       {tab === "messages" ? <Messages show={sp.show === "all" ? "all" : "open"} kind={isKind(sp.kind ?? "") ? sp.kind! : null} /> : null}
       {tab === "youtube" ? <YouTube flash={sp.yt} /> : null}
+      {tab === "api" ? <Api /> : null}
       {tab === "settings" ? <Settings /> : null}
     </Container>
   );
@@ -206,6 +209,45 @@ async function YouTube({ flash }: { flash?: string }) {
       <Section title="Done">
         {recent.length ? <div className={styles.uploads}>{recent.map((u) => <UploadCard key={u.id} u={u} approve={approveUpload} reject={rejectUpload} />)}</div>
           : <p className={styles.muted}>No videos on the channel yet.</p>}
+      </Section>
+    </>
+  );
+}
+
+const when = (d: Date | null) => (d ? new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never");
+
+/** Keys for the Shorts API, and the Shorts made through it. */
+async function Api() {
+  const [keys, recent] = await Promise.all([apiKeys(), recentShorts()]);
+  const site = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+  return (
+    <>
+      <Section title="Make a key" first>
+        <p className={styles.muted}>A partner site (Medhas) sends postings to <code>{site}/api/v1/videos</code> with
+          <code> Authorization: Bearer &lt;key&gt;</code> and gets back vertical Shorts. Keys with the same name share their videos,
+          so a key can be replaced without losing them: make the new one, switch the partner over, then revoke the old one.</p>
+        <ApiKeyForm make={makeApiKey} />
+      </Section>
+      <Section title="Keys">
+        <DataTable title="Every key, newest first" empty="No keys yet."
+          columns={[{ key: "who", label: "For" }, { key: "key", label: "Key" }, { key: "hook", label: "Webhook" },
+            { key: "made", label: "Made", numeric: true }, { key: "today", label: "Today", numeric: true }, { key: "used", label: "Last used" }, { key: "act", label: "" }]}
+          rows={keys.map((k) => ({
+            who: k.name, key: <code>{k.key_prefix}…</code>, hook: k.webhook_url ? <small>{k.webhook_url}</small> : "–",
+            made: `${k.made}${Number(k.failed) ? ` (${k.failed} failed)` : ""}`, today: `${k.today} / ${k.daily_limit}`, used: when(k.last_used_at),
+            act: k.revoked_at ? <small>revoked {when(k.revoked_at)}</small> : (
+              <form action={revokeKey}><input type="hidden" name="id" value={k.id} /><Button type="submit" size="sm" variant="ghost">Revoke</Button></form>
+            ),
+          }))} />
+      </Section>
+      <Section title="Recent Shorts">
+        <DataTable title="The last 30" empty="No Shorts yet."
+          columns={[{ key: "what", label: "Posting" }, { key: "state", label: "State" }, { key: "len", label: "Length", numeric: true }, { key: "hook", label: "Webhook" }, { key: "at", label: "Asked" }]}
+          rows={recent.map((v) => ({
+            what: <>{v.state === "done" ? <a href={`${site}/media/shorts/${v.media_token}.mp4`} target="_blank" rel="noreferrer">{v.title ?? v.posting_id}</a> : v.title ?? v.posting_id} <small>{v.name} · {v.posting_id}</small></>,
+            state: v.error ? <span title={v.error}>{v.state}: <small>{v.error}</small></span> : v.state,
+            len: v.seconds ? `${Math.round(v.seconds)} s` : "–", hook: v.webhook_state ?? "–", at: when(v.created_at),
+          }))} />
       </Section>
     </>
   );

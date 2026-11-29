@@ -50,7 +50,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import credits, providers, review as reviewer
+from . import credits, providers, review as reviewer, shorts_api
 from .narrate import NarrateError, narrate
 from .server import INSTRUCTIONS, MAKES_FILES, READ_ONLY, Studio, _voice_line
 
@@ -776,12 +776,14 @@ def build(platform: Platform) -> MCPServer:
     return server
 
 
-def gate(app, platform: Platform):
+def gate(app, platform: Platform, shorts_service: "shorts_api.Shorts | None" = None):
     """Let only `/mcp` with a valid OAuth access token, or `/u/<token>/mcp`, through to the MCP
     server, as `/mcp`, with the account attached.
 
     The account header is taken off anything arriving from outside, so a
     caller cannot name an account they do not hold the token for.
+
+    `/api/v1/videos` and `/media/shorts/*` are the Shorts API (shorts_api.py), with its own keys.
     """
     async def refuse(send, status: int, text: str, extra: list[tuple[bytes, bytes]] | None = None) -> None:
         body = text.encode()
@@ -826,6 +828,8 @@ def gate(app, platform: Platform):
             return await internal(scope, receive, send, parts[1])
         if parts == ["mcp"]:
             return await signed_in(scope, receive, send)
+        if (parts[:2] == ["api", "v1"] or parts[0] == "media") and shorts_service is not None:
+            return await shorts_api.handle(shorts_service, scope, receive, send, parts)
         if len(parts) != 3 or parts[0] != "u" or parts[2] != "mcp":
             return await refuse(send, 404, "not found")
         import anyio
@@ -942,4 +946,5 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
           f"  storage: {platform.out_dir.parent}\n"
           f"  voice: {_voice_line()}",
           flush=True)
-    uvicorn.run(gate(app, platform), host=host, port=port, log_level="warning")
+    shorts_service = shorts_api.Shorts(platform)
+    uvicorn.run(gate(app, platform, shorts_service), host=host, port=port, log_level="warning")

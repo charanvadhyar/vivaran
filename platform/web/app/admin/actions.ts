@@ -143,3 +143,30 @@ export async function savePlaylists(form: FormData): Promise<{ ok: boolean; mess
   back();
   return { ok: true, message: "Saved." };
 }
+
+export type NewKey = { key?: string; webhookSecret?: string | null; name?: string; error?: string } | null;
+
+/** Make a Shorts API key. The key (and webhook secret) come back once, to be copied. */
+export async function makeApiKey(_prev: NewKey, form: FormData): Promise<NewKey> {
+  const admin = await requireAdmin();
+  const { checkWebhook, createApiKey } = await import("@/lib/apiKeys");
+  const name = String(form.get("name") ?? "").trim().slice(0, 60);
+  const limit = Number(form.get("limit") || 50);
+  if (!name) return { error: "Give the key a name, such as Medhas." };
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) return { error: "Videos a day must be between 1 and 1000." };
+  try {
+    const webhook = checkWebhook(String(form.get("webhook") ?? "").trim());
+    const made = await createApiKey(admin.id, name, webhook, limit);
+    back();
+    return { ...made, name };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function revokeKey(form: FormData) {
+  await requireAdmin();
+  const { revokeApiKey } = await import("@/lib/apiKeys");
+  await revokeApiKey(String(form.get("id")));
+  back();
+}

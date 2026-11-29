@@ -340,3 +340,42 @@ create table if not exists oauth_tokens (
   created_at timestamptz not null default now()
 );
 create index if not exists oauth_tokens_grant on oauth_tokens (grant_id);
+
+-- ------------------------------------------------------------ the Shorts API
+-- Partner sites (Medhas, the job board) send a posting to POST /api/v1/videos and get
+-- back a vertical Short. Each partner holds one or more keys, made on the admin page.
+create table if not exists api_keys (
+  id                 bigserial primary key,
+  name               text not null,                 -- who it is for, e.g. "Medhas"
+  key_hash           text not null unique,          -- sha256 of the key; the key is shown once
+  key_prefix         text not null,                 -- the first characters, to tell keys apart
+  webhook_url        text,                          -- where finished videos are announced (optional)
+  webhook_secret_enc bytea,                         -- pgcrypto with CEVG_KEY_SECRET; signs each webhook
+  daily_limit        int not null default 50,       -- videos a day
+  created_by         uuid references users(id) on delete set null,
+  created_at         timestamptz not null default now(),
+  last_used_at       timestamptz,
+  revoked_at         timestamptz
+);
+
+create table if not exists short_videos (
+  id            text primary key,                   -- vid_<random>
+  key_id        bigint not null references api_keys(id) on delete cascade,
+  posting_id    text not null,
+  posting_url   text,
+  request       jsonb not null,                     -- the body as sent, for re-rendering
+  state         text not null default 'queued' check (state in ('queued', 'running', 'done', 'failed')),
+  error         text,
+  title         text,
+  media_token   text not null unique,               -- the unguessable part of the public file links
+  width         int,
+  height        int,
+  seconds       real,
+  attempts      int not null default 0,
+  webhook_state text,                               -- null (none set), pending, sent, failed
+  webhook_tries int not null default 0,
+  made          timestamptz,                        -- when it finished
+  created_at    timestamptz not null default now()
+);
+create index if not exists short_videos_posting on short_videos (key_id, posting_id, created_at desc);
+create index if not exists short_videos_state on short_videos (state, created_at);

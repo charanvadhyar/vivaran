@@ -27,7 +27,8 @@ COPY examples ./examples
 # The schema is applied at start-up; the font marks the channel copy of Pro videos.
 COPY platform/schema.sql /app/platform/schema.sql
 COPY crates/cevg-core/assets/fonts/NotoSans-SemiBold.ttf /app/fonts/NotoSans-SemiBold.ttf
-RUN pip install --no-cache-dir "mcp>=2.3" "psycopg[binary]>=3.2"
+# Pillow, numpy and qrcode draw the Shorts (shell/cevg_shell/shorts.py).
+RUN pip install --no-cache-dir "mcp>=2.3" "psycopg[binary]>=3.2" "pillow>=10.3" "numpy>=1.26" "qrcode>=7.4"
 ENV PYTHONPATH=/app/shell \
     PYTHONUNBUFFERED=1 \
     CEVG_BIN=/usr/local/bin/cevg \
