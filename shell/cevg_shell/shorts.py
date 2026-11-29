@@ -280,14 +280,13 @@ def plan(p: Posting, brand: Brand) -> list[Beat]:
         beats.append(Beat("about", about, "rest"))
     if p.skills:
         beats.append(Beat("skills", [f"You'll need {_join(p.skills[:5])}."], "think"))
-    host = _short_link(p.posting_url).split("/")[0] if p.posting_url else brand.name
     if p.apply_method == "email" and p.apply_email:
-        how = [f"Apply by email; the address is on {brand.name}."]
+        how = ["Apply by email; the address is behind the link in bio."]
     else:
-        how = [f"Apply through the link on {brand.name}."]
+        how = ["Apply with the link in bio."]
     if p.deadline:
         how.append(f"Applications close {_when(p.deadline)}.")
-    how.append(f"Scan the code, or go to {host}.")
+    how.append("Or scan the code on screen.")
     beats.append(Beat("apply", how, "cheer"))
     return beats
 
@@ -559,8 +558,10 @@ def _text(lines: list[str], font, fill, spacing: float = 1.12, width: int | None
 
 
 class Composer:
-    def __init__(self, posting: Posting, brand: Brand, logo: Image.Image | None, brand_logo: Image.Image | None):
+    def __init__(self, posting: Posting, brand: Brand, logo: Image.Image | None, brand_logo: Image.Image | None,
+                 hook_screen: str = ""):
         self.p, self.b = posting, brand
+        self.hook_screen = hook_screen
         self.logo, self.brand_logo = logo, brand_logo
         self.muted = _mix(brand.ink, brand.base, 0.42)
         self.card = _mix(brand.base, brand.ink, 0.07)
@@ -636,7 +637,11 @@ class Composer:
         out.append(Layer(name, (W - name.width) // 2, 760, 0.25))
         verb = {"internship": "wants an intern", "fellowship": "has a fellowship", "contract": "needs a contractor",
                 "freelance": "needs a freelancer"}.get(p.kind, "is hiring")
-        v = _text([verb], _font("Bold", 64), _rgba(b.accent))
+        if self.hook_screen:
+            vf, vlines = _fit_font(self.d, self.hook_screen, "Bold", 64, SAFE_RIGHT - LEFT, 2, 44)
+            v = _text(vlines, vf, _rgba(b.accent), 1.05)
+        else:
+            v = _text([verb], _font("Bold", 64), _rgba(b.accent))
         out.append(Layer(v, (W - v.width) // 2, 772 + name.height, 0.45))
         if p.stage:
             stage = p.stage.replace("-", " ").replace("_", " ")
@@ -644,7 +649,7 @@ class Composer:
             if not re.search(r"stage|startup|public|listed|enterprise", stage, re.I):
                 stage += " stage"
             pill = _pill(stage, _font("SemiBold", 32), _rgba(b.ink), _rgba(self.card), 24, 12, _rgba(self.line))
-            out.append(Layer(pill, (W - pill.width) // 2, 900 + name.height, 0.6))
+            out.append(Layer(pill, (W - pill.width) // 2, 836 + name.height + v.height, 0.6))
         return out
 
     def _role(self, beat: Beat) -> list[Layer]:
@@ -733,11 +738,14 @@ class Composer:
             out.append(Layer(tile, LEFT - pad, 560 - pad, 0.1, 50))
         right = LEFT + size + 44
         width = SAFE_RIGHT - right
-        y = 580
-        f = _font("Bold", 44)
-        how = "Open the link" if p.apply_method != "email" else "Find the email address"
-        block = _text(_wrap(self.d, f"{how} on {b.name}", f, width, 3), f, _rgba(b.ink), 1.1)
-        out.append(Layer(block, right, y, 0.3))
+        y = 572
+        big = _text(_wrap(self.d, "Link in bio", _font("Black", 76), width, 2), _font("Black", 76), _rgba(b.accent), 1.0)
+        out.append(Layer(big, right, y, 0.25))
+        y += big.height + 18
+        how = "or scan the code" if p.apply_method != "email" else "for the email address, or scan the code"
+        f = _font("SemiBold", 40)
+        block = _text(_wrap(self.d, how, f, width, 3), f, _rgba(self.muted), 1.1)
+        out.append(Layer(block, right, y, 0.4))
         y += block.height + 30
         if p.deadline or p.deadline_text:
             when = p.deadline.strftime("%-d %b") if p.deadline else p.deadline_text
@@ -854,11 +862,14 @@ class Result:
     height: int = H
     beats: list[str] = field(default_factory=list)
     narration: list[str] = field(default_factory=list)
+    script_by: str = "template"
 
 
 def make(posting: dict[str, Any], options: dict[str, Any], voice, cache_dir: Path, out_mp4: Path, out_jpg: Path,
          posting_url: str = "", fetch: Callable[[str], Image.Image | None] = fetch_image,
-         progress: Callable[[str], None] = lambda _: None) -> Result:
+         progress: Callable[[str], None] = lambda _: None, writer: Callable | None = None) -> Result:
+    """Make the Short. `writer(posting, brand, target_seconds)` may return (beats, hook_screen) written by a
+    model (shorts_writer.write); if it returns None, fails, or its lines do not fit, the template is used."""
     options = options if isinstance(options, dict) else {}
     language = options.get("language") or "en"
     if language != "en":
@@ -878,17 +889,31 @@ def make(posting: dict[str, Any], options: dict[str, Any], voice, cache_dir: Pat
     logo = fetch(p.logo_url) if p.logo_url else None
     brand_logo = fetch(brand.logo_url) if brand.logo_url else None
 
+    progress("writing the script")
+    written = None
+    if writer is not None:
+        try:
+            written = writer(p, brand, target)
+        except Exception as e:  # the template is always there
+            print(f"shorts: the writer failed: {e}", flush=True)
     progress("speaking the lines")
-    beats = plan(p, brand)
     cache = Cache(Path(cache_dir))
-    _fit(beats, target, voice, cache, language)
+    beats, hook_screen, script_by = plan(p, brand), "", "template"
+    if written:
+        try:
+            _fit(written[0], target, voice, cache, language)
+            beats, hook_screen, script_by = written[0], written[1], "claude"
+        except ShortError as e:
+            print(f"shorts: the written script does not fit ({e}); using the template", flush=True)
+    if script_by == "template":
+        _fit(beats, target, voice, cache, language)
     seconds = beats[-1].start + beats[-1].length
     track = _track(beats, seconds)
     frames = int(round(seconds * FPS))
     mouths = _mouths(track, frames)
 
     progress("drawing")
-    comp = Composer(p, brand, logo, brand_logo)
+    comp = Composer(p, brand, logo, brand_logo, hook_screen)
     layers = {b.name: comp.layers(b) for b in beats}
     out_mp4 = Path(out_mp4)
     wav = out_mp4.with_suffix(".wav")
@@ -948,4 +973,4 @@ def make(posting: dict[str, Any], options: dict[str, Any], voice, cache_dir: Pat
     comp.chalk(cover, "hello", "closed", 0.0, False)
     cover.convert("RGB").save(out_jpg, "JPEG", quality=88)
     return Result(seconds=round(frames / FPS, 2), beats=[b.name for b in beats],
-                  narration=[s for b in beats for s in b.say])
+                  narration=[s for b in beats for s in b.say], script_by=script_by)

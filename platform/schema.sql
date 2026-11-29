@@ -377,5 +377,7 @@ create table if not exists short_videos (
   made          timestamptz,                        -- when it finished
   created_at    timestamptz not null default now()
 );
+alter table short_videos add column if not exists narration text;   -- what Chalk says
+alter table short_videos add column if not exists script_by text;   -- claude or template
 create index if not exists short_videos_posting on short_videos (key_id, posting_id, created_at desc);
 create index if not exists short_videos_state on short_videos (state, created_at);

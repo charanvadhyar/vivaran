@@ -16,6 +16,10 @@ failed, the video object is POSTed there, signed with the key's webhook secret:
     X-Vivaran-Event:     video.done | video.failed
     X-Vivaran-Delivery:  <video id>.<attempt>
 
+The narration is written by Claude (shorts_writer.py) from the posting's facts, checked against
+them, and ends on "link in bio"; if that fails the fixed template is used. The video object says
+which (`script_by`: claude or template) and carries the `narration` text.
+
 A webhook that fails is tried again after 30 s, 2 min and 10 min.
 
 Videos are made one at a time by a worker thread; a video cut off by a restart is made again
@@ -42,7 +46,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from . import providers, shorts
+from . import providers, shorts, shorts_writer
 from .voice import StandInVoice, _wav_bytes
 
 MAX_BODY = 64 * 1024
@@ -109,11 +113,12 @@ class Shorts:
             "thumbnail_url": f"{base}.jpg" if done else None,
             "width": row["width"], "height": row["height"], "seconds": row["seconds"],
             "made": row["made"].isoformat() if row["made"] else None,
+            "narration": row.get("narration"), "script_by": row.get("script_by"),
             "created": row["created_at"].isoformat() if row.get("created_at") else None,
         }
 
     _COLUMNS = ("v.id, v.posting_id, v.state, v.error, v.title, v.media_token, v.width, v.height, v.seconds, "
-                "v.made, v.created_at")
+                "v.made, v.created_at, v.narration, v.script_by")
 
     # -- requests --------------------------------------------------------
 
@@ -252,11 +257,13 @@ class Shorts:
         try:
             options = request.get("options") or {}
             result = shorts.make(request.get("posting"), options, self._voice(options), self.cache, mp4, jpg,
-                                 posting_url=request.get("posting_url") or "")
+                                 posting_url=request.get("posting_url") or "",
+                                 writer=lambda p, b, t: shorts_writer.write(p, b, t, log=lambda m: print(m, flush=True)))
             self.platform._execute(
                 "update short_videos set state = 'done', error = null, width = %s, height = %s, seconds = %s, "
-                "made = now() where id = %s", (result.width, result.height, result.seconds, video_id))
-            print(f"shorts: {video_id} done, {result.seconds} s", flush=True)
+                "script_by = %s, narration = %s, made = now() where id = %s",
+                (result.width, result.height, result.seconds, result.script_by, " ".join(result.narration), video_id))
+            print(f"shorts: {video_id} done, {result.seconds} s, script by {result.script_by}", flush=True)
         except Exception as e:
             reason = str(e) if isinstance(e, (shorts.ShortError, providers.VoiceError, RuntimeError)) else \
                 "something went wrong while making the video"
